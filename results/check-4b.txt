@@ -1,0 +1,9 @@
+ok   prompt in one batch: largest logit difference to the reference       0.01893
+ok   positions with the same most likely token, of 203                    203.00000
+ok   one token at a time: largest logit difference to the reference       0.02416
+ok   a fork takes no memory                                               0.00000
+ok   a forked agent answers like one that read everything itself          0.00040
+ok   the original agent is not changed by its forks                       0.00199
+ok   closing agents gives every page back                                 0.00000
+ok   8-bit attention memory: same most likely token, of 203               199.00000
+ok   4-bit attention memory: same most likely token, of 203               167.00000

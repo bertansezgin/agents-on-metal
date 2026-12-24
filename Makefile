@@ -8,9 +8,9 @@ all: build/agents-on-metal build/check
 build/agents-on-metal: src/main.mm src/engine.mm src/tokenizer.mm $(HEADERS)
 	@mkdir -p build
 	$(CXX) $(FLAGS) src/main.mm src/engine.mm src/tokenizer.mm -o $@
-build/check: tests/check.mm src/engine.mm $(HEADERS)
+build/check: tests/check.mm src/engine.mm src/tokenizer.mm $(HEADERS)
 	@mkdir -p build
-	$(CXX) $(FLAGS) tests/check.mm src/engine.mm -o $@
+	$(CXX) $(FLAGS) tests/check.mm src/engine.mm src/tokenizer.mm -o $@
 test: build/check
 	./build/check $(MODEL)
 clean:

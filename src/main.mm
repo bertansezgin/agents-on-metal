@@ -116,8 +116,8 @@ static void agents(const Gguf& f, const std::string& shared, const std::string& 
     }
     double t2 = now();
     for (size_t i = 0; i < lines.size(); i++) printf("%zu. %s\n%s\n\n", i + 1, lines[i].c_str(), answers[i].c_str());
-    fprintf(stderr, "[%zu agents, %zu shared tokens, keys %d bit, values %d bit, %s] first words after %.1f s, then %.1f tokens/s together, %.0f MB attention memory\n", lines.size(), head.size(), bits.first, bits.second,
-            share ? "shared" : "not shared", t1 - t0, made / (t2 - t1), e.pages_in_use() * 32.0 * e.bytes_per_token() / 1e6);
+    fprintf(stderr, "[%zu agents, %zu shared tokens, keys %d bit, values %d bit, %s] first words after %.1f s, then %.1f tokens/s together, %.1f s in all, %.0f MB attention memory\n", lines.size(), head.size(), bits.first, bits.second,
+            share ? "shared" : "not shared", t1 - t0, made / (t2 - t1), t2 - t0, e.pages_in_use() * 32.0 * e.bytes_per_token() / 1e6);
 }
 
 // How much does a smaller attention memory change the predictions? The 16-bit engine writes an answer to every question;

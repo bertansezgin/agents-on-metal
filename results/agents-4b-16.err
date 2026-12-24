@@ -1,4 +1,0 @@
-[8 agents, 3677 shared tokens, keys 16 bit, values 16 bit, shared] first words after 31.3 s, then 50.3 tokens/s together, 731 MB attention memory
-real 45.75
-user 0.23
-sys 0.15

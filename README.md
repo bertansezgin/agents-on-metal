@@ -1,6 +1,6 @@
 # Agents on Metal
 
-A small inference engine for running several agents on one Mac. C++ and hand-written Metal kernels, no ML library.
+A small inference engine for running several agents on one Mac. C++ and its own Metal kernels, no ML library. The code was written with an AI coding assistant (Claude Code) under my direction.
 It loads a Qwen3 model straight from a GGUF file (Q4_K_M) and keeps the text that agents have in common in memory once.
 
 **Why.** Agents that work on the same document read the same long text: instructions, tools, the document itself. A
@@ -9,19 +9,29 @@ decides how many agents fit.
 
 ## Results
 
-Apple M3 (10 GPU cores, 16 GB), Qwen3 4B, Q4_K_M. Both programs ran in turns on the same file, three rounds, medians.
+Apple M3 (10 GPU cores, 16 GB), Qwen3 4B, Q4_K_M.
 
-| | This engine | llama.cpp server |
+**What sharing is worth.** Eight agents, one shared text of 3,677 tokens, 60 tokens of answer each, 8-bit keys and 4-bit values, one run each:
+
+| | Whole job | Attention memory |
 |---|---|---|
-| **Eight agents, one shared text of 3,677 tokens, 60 tokens of answer each** | **41 s** | 157 s |
-| Eight agents generating at once, together | 76 tokens/s | 27 tokens/s |
-| One agent generating | 24 tokens/s | 25 tokens/s |
-| Reading a prompt of 512 tokens | 185 tokens/s | 308 tokens/s |
+| **Shared text stored once** | **40 s** | **282 MB** |
+| Every agent reads and keeps its own copy | 262 s | 1,810 MB |
 
-The first row is the case this engine was built for. The server read the shared text again for every agent; here it is
-read once. The llama.cpp *library* can share it too (its `parallel` example does), so this compares with the server
-as started by `bench/compare.py`, not with everything llama.cpp can do. The server also carries HTTP and sampling work.
-llama.cpp reads prompts faster; its matrix kernel is better than mine.
+**Next to llama.cpp's server** (Ollama 0.34.4 build; both programs in turns, three rounds, medians, 16-bit memory):
+
+| | This engine | llama-server |
+|---|---|---|
+| Reading a prompt of 512 tokens | 181 tokens/s | **312 tokens/s** |
+| One agent generating | 23 tokens/s | **28 tokens/s** |
+| Eight agents generating after 512 tokens, together | **76 tokens/s** | 27 tokens/s |
+| The job above | **39 s** | 156 s |
+
+Read the last row with care. The server took so long because it read the shared text again for all eight agents; saving
+one slot and restoring it into the others did not stop that in this build. The llama.cpp library can share a prefix (its
+`parallel` example does). At the server's own speeds the job would then take about 30 s, so the gain comes from sharing,
+not from faster kernels. The server also carries HTTP and sampling work. The Mac was not left to cool between runs, and
+speeds of the same program differed by up to a third.
 
 **How small can the attention memory be?** The model wrote 512 tokens of answers with 16-bit memory. The same texts were
 then read with smaller memories, and the predictions compared.
@@ -35,9 +45,8 @@ then read with smaller memories, and the predictions compared.
 | 4 bit | 4 bit | 40.5 KB | 86.9% | 0.170 |
 
 Nearly all of the damage at 4 bits comes from the keys. An error in a key goes through the softmax and moves the
-attention itself; an error in a value is averaged over many tokens. With 8-bit keys and 4-bit values the eight agents
-above need 297 MB instead of 731 MB, and 4.4 GB if every agent kept its own 16-bit copy. This is one text and one model,
-and the 4-bit format is a simple one (one scale per 32 numbers).
+attention itself; an error in a value is averaged over many tokens. The texts were the 16-bit
+answers, so differences could not build up as they do when a model writes freely. This is one text and one model, and the 4-bit format is a simple one (one scale per 32 numbers).
 
 ## How it works
 
@@ -47,7 +56,7 @@ and the 4-bit format is a simple one (one scale per 32 numbers).
   - *Matrix times many vectors* for prompts and groups of agents. A tile of 64 x 32 weights is decoded once into fast threadgroup memory and used for all vectors. With 8 or fewer vectors the four SIMD groups split the weights instead of the vectors, so a small group of agents does not pay for a tile of 32.
   - *Attention* computes the softmax while it reads, so it needs no score buffer. Four SIMD groups split the pages and their parts are merged.
 - **`engine.mm`** stores the attention memory in pages of 32 tokens with a reference count. `fork` gives a second agent the same pages; a page is copied only when an agent writes to a page that others still use.
-- **`reference.hpp`** is the same model in plain C++ without the GPU. `make test` compares the two on the real model: the largest difference in any of 151,936 logits over 12 positions is 0.008 (4B and 8B), and all 12 predictions agree. It also checks that forks do not disturb each other and that every page is given back.
+- **`reference.hpp`** is the same model in plain C++ without the GPU. `make test` compares the two on the real model over 203 tokens, which fill several pages: all 203 predictions agree and the largest difference in any logit is 0.024 (`results/check-4b.txt`). It also checks that forks do not disturb each other and that every page is given back.
 
 ## Run it
 
@@ -65,7 +74,4 @@ The example gives eight agents the same amended Turkish advertising regulation (
 ## Limits
 
 - Qwen3 only, Q4_K_M files only, greedy decoding, no server.
-- Long prompts are read more slowly than in llama.cpp.
-- The test uses 12 tokens against the reference; longer texts were only read by eye.
-- One Mac without a break for cooling, so speeds vary by about 20% between runs. Other chips were not tried.
-- Written with an AI coding assistant under my direction.
+- One Mac; other chips were not tried.

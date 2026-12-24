@@ -1,10 +1,10 @@
-this engine {'prompt': 219.0, 'one': 23.0, 'eight': 72.0, 'job': 42.1}
-llama-server {'prompt': 308.1, 'one': 17.7, 'eight': 22.9, 'job': 159.3}
-llama-server {'prompt': 312.5, 'one': 30.1, 'eight': 28.1, 'job': 156.3}
-this engine {'prompt': 174.0, 'one': 23.7, 'eight': 78.8, 'job': 38.2}
-this engine {'prompt': 185.0, 'one': 23.8, 'eight': 76.3, 'job': 40.6}
-llama-server {'prompt': 269.4, 'one': 25.1, 'eight': 26.6, 'job': 156.9}
+this engine {'prompt': 181.0, 'one': 23.6, 'eight': 76.5, 'job': 38.7}
+llama-server {'prompt': 302.0, 'one': 28.5, 'eight': 26.5, 'job': 151.4, 'job_restored': 156.3, 'read_again': 25982}
+llama-server {'prompt': 336.1, 'one': 30.9, 'eight': 27.0, 'job': 155.7, 'job_restored': 160.4, 'read_again': 25982}
+this engine {'prompt': 177.0, 'one': 23.1, 'eight': 78.4, 'job': 38.3}
+this engine {'prompt': 188.0, 'one': 22.7, 'eight': 73.2, 'job': 41.4}
+llama-server {'prompt': 311.8, 'one': 27.0, 'eight': 27.0, 'job': 156.8, 'job_restored': 181.8, 'read_again': 25982}
 
 median of 3
-this engine {'prompt': 185.0, 'one': 23.7, 'eight': 76.3, 'job': 40.6}
-llama-server {'prompt': 308.1, 'one': 25.1, 'eight': 26.6, 'job': 156.9}
+this engine {'prompt': 181.0, 'one': 23.1, 'eight': 76.5, 'job': 38.7}
+llama-server {'prompt': 311.8, 'one': 28.5, 'eight': 27.0, 'job': 155.7, 'job_restored': 160.4, 'read_again': 25982}
