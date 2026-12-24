@@ -1,0 +1,15 @@
+export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
+CXX = xcrun --sdk macosx clang++
+FLAGS = -std=c++20 -O3 -fobjc-arc -Wall -Wextra -framework Metal -framework Foundation
+MODEL ?= model.gguf
+HEADERS = $(wildcard src/*.hpp)
+
+all: build/check
+build/check: tests/check.mm src/engine.mm $(HEADERS)
+	@mkdir -p build
+	$(CXX) $(FLAGS) tests/check.mm src/engine.mm -o $@
+test: build/check
+	./build/check $(MODEL)
+clean:
+	rm -rf build
+.PHONY: all test clean
