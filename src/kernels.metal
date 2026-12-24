@@ -12,6 +12,15 @@ inline float2 q4_scale(device const Q4K& b, uint k) {
     return k < 4 ? float2(b.s[k] & 63, b.s[k + 4] & 63)
                  : float2((b.s[k + 4] & 15) | (b.s[k - 4] >> 6) << 4, (b.s[k + 4] >> 4) | (b.s[k] >> 6) << 4);
 }
+// all eight at once
+inline void q4_scales(device const Q4K& b, uint k, thread float4& r) {  // (scale, min) of runs 2k and 2k+1
+    const uint3 u = uint3(((device const packed_uint3*)b.s)[0]);
+    const uint sh = 16 * (k & 1);
+    uint s, m;
+    if (k < 2) { s = (u.x & 0x3f3f3f3fu) >> sh; m = (u.y & 0x3f3f3f3fu) >> sh; }
+    else { s = ((u.z & 0x0f0f0f0fu) | ((u.x >> 2) & 0x30303030u)) >> sh; m = (((u.z >> 4) & 0x0f0f0f0fu) | ((u.y >> 2) & 0x30303030u)) >> sh; }
+    r = float4(s & 255, m & 255, (s >> 8) & 255, (m >> 8) & 255);
+}
 
 struct MulArgs { uint cols, rows, batch; };
 
@@ -30,8 +39,9 @@ kernel void mv_q4k(constant MulArgs& a [[buffer(0)]], device const Q4K* w [[buff
         for (uint r = 0; r < 4; r++) {
             device const Q4K& q = m[r * blocks + b];
             const uchar4 n = *(device const uchar4*)(q.q + 32 * k + i);
-            const float2 lo = q4_scale(q, 2 * k), hi = q4_scale(q, 2 * k + 1);
-            sum[r] += float(q.d) * (lo.x * dot(float4(n & 15), x0) + hi.x * dot(float4(n >> 4), x1)) - float(q.dmin) * (lo.y * s0 + hi.y * s1);
+            float4 z;
+            q4_scales(q, k, z);
+            sum[r] += float(q.d) * (z.x * dot(float4(n & 15), x0) + z.z * dot(float4(n >> 4), x1)) - float(q.dmin) * (z.y * s0 + z.w * s1);
         }
     }
     sum = simd_sum(sum);
@@ -90,6 +100,7 @@ kernel void mm(constant MulArgs& a [[buffer(0)]], device const uchar* w [[buffer
     const ulong row_bytes = a.cols / 256 * sizeof(Block);
     device const uchar* row = w + (r0 + r) * row_bytes;
     const uint n = min(32u, a.batch - b0);
+    const bool few = n <= 8;  // then the 4 groups split the weights instead of the vectors, and their parts are added up
     simdgroup_float8x8 out[8];
     for (uint i = 0; i < 8; i++) out[i] = make_filled_simdgroup_matrix<float, 8>(0.f);
     for (uint c = 0; c < a.cols; c += 32) {
@@ -102,9 +113,9 @@ kernel void mm(constant MulArgs& a [[buffer(0)]], device const uchar* w [[buffer
             *(threadgroup float4*)(B + at) = vec < n ? *(device const float4*)(x + ulong(b0 + vec) * a.cols + c + at % 32) : float4(0);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        for (uint k = 0; k < 4; k++) {
+        for (uint k = few ? sg : 0; k < (few ? sg + 1 : 4); k++) {
             simdgroup_float8x8 mb, ma;
-            simdgroup_load(mb, B + sg * 8 * 32 + k * 8, 32);
+            simdgroup_load(mb, B + (few ? 0 : sg * 8 * 32) + k * 8, 32);
             for (uint i = 0; i < 8; i++) {
                 simdgroup_load(ma, A + i * 8 * 32 + k * 8, 32, ulong2(0), true);
                 simdgroup_multiply_accumulate(out[i], mb, ma, out[i]);
@@ -116,7 +127,9 @@ kernel void mm(constant MulArgs& a [[buffer(0)]], device const uchar* w [[buffer
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (uint i = 0; i < 4; i++) {  // 128 threads x 4 x 4 values = 32 vectors of 64
         const uint at = t * 16 + i * 4, vec = at / 64;
-        if (vec < n) *(device float4*)(y + ulong(b0 + vec) * a.rows + r0 + at % 64) = *(threadgroup float4*)(C + at);
+        if (few && vec < n) *(device float4*)(y + ulong(b0 + vec) * a.rows + r0 + at % 64) =
+            ((threadgroup float4*)(C + at))[0] + ((threadgroup float4*)(C + at + 512))[0] + ((threadgroup float4*)(C + at + 1024))[0] + ((threadgroup float4*)(C + at + 1536))[0];
+        else if (vec < n) *(device float4*)(y + ulong(b0 + vec) * a.rows + r0 + at % 64) = *(threadgroup float4*)(C + at);
     }
 }
 template [[host_name("mm_q4k")]] kernel void mm<Q4K>(constant MulArgs&, device const uchar*, device const float*, device float*, threadgroup float*, threadgroup float*, threadgroup float*, uint3, uint, uint);

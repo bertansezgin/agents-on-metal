@@ -127,9 +127,10 @@ struct Engine::Impl {
     }
 
     // ---- commands ----
+    static void wait(id<MTLComputeCommandEncoder> e) { [e memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
     void mul(id<MTLComputeCommandEncoder> e, const Tensor& t, id<MTLBuffer> x, size_t x_off, id<MTLBuffer> y, uint32_t batch) {
         MulArgs args{uint32_t(t.cols), uint32_t(t.rows), batch};
-        bool many = batch > 4;  // for a few vectors the simple kernel is faster
+        bool many = batch > opt.simple;  // for very few vectors the simple kernel is faster
         bool q4 = t.type == Q4_K;
         [e setComputePipelineState:many ? (q4 ? mm4 : mm6) : (q4 ? mv4 : mv6)];
         [e setBytes:&args length:sizeof args atIndex:0];
@@ -201,17 +202,22 @@ struct Engine::Impl {
             it[i] = {uint32_t(start[id]), p[i] + 1};
         }
         id<MTLCommandBuffer> cb = [queue commandBuffer];
-        id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
+        id<MTLComputeCommandEncoder> e = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         for (size_t l = 0; l < layers.size(); l++) {
+            // steps between two waits do not depend on each other and may run at the same time
             const Layer& y = layers[l];
             norm(e, y.norm, h, n, 0, count);
+            wait(e);
             mul(e, y.q, n, 0, q, count);
             mul(e, y.k, n, 0, k, count);
             mul(e, y.v, n, 0, v, count);
+            wait(e);
             turn(e, y.q_norm, q, d.heads);
             turn(e, y.k_norm, k, d.kv_heads);
-            remember(e, k, keys[l]);
             remember(e, v, values[l]);
+            wait(e);
+            remember(e, k, keys[l]);
+            wait(e);
             [e setComputePipelineState:attn];
             [e setBytes:&d length:sizeof d atIndex:0];
             [e setBuffer:q offset:0 atIndex:1];
@@ -223,14 +229,22 @@ struct Engine::Impl {
             [e setThreadgroupMemoryLength:4 * 32 * 16 atIndex:0];
             [e setThreadgroupMemoryLength:64 atIndex:1];
             [e dispatchThreadgroups:MTLSizeMake(d.heads, count, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+            wait(e);
             mul(e, y.o, a, 0, down, count);
+            wait(e);
             pair(e, add, h, down, size_t(count) * d.dim);
+            wait(e);
             norm(e, y.ffn_norm, h, n, 0, count);
+            wait(e);
             mul(e, y.gate, n, 0, gate, count);
             mul(e, y.up, n, 0, up, count);
+            wait(e);
             pair(e, silu, gate, up, size_t(count) * d.ffn);
+            wait(e);
             mul(e, y.down, gate, 0, down, count);
+            wait(e);
             pair(e, add, h, down, size_t(count) * d.dim);
+            wait(e);
         }
         [e endEncoding];
         finish(cb);
@@ -242,8 +256,9 @@ struct Engine::Impl {
         for (size_t from = 0; from < want.size(); from += 32) {
             uint32_t rows = uint32_t(std::min<size_t>(32, want.size() - from));
             cb = [queue commandBuffer];
-            e = [cb computeCommandEncoder];
+            e = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
             norm(e, out_norm, h, n, from * d.dim * 4, rows);
+            wait(e);
             mul(e, out, n, from * d.dim * 4, logits, rows);
             [e endEncoding];
             finish(cb);

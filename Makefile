@@ -4,7 +4,10 @@ FLAGS = -std=c++20 -O3 -fobjc-arc -Wall -Wextra -framework Metal -framework Foun
 MODEL ?= model.gguf
 HEADERS = $(wildcard src/*.hpp)
 
-all: build/check
+all: build/agents-on-metal build/check
+build/agents-on-metal: src/main.mm src/engine.mm src/tokenizer.mm $(HEADERS)
+	@mkdir -p build
+	$(CXX) $(FLAGS) src/main.mm src/engine.mm src/tokenizer.mm -o $@
 build/check: tests/check.mm src/engine.mm $(HEADERS)
 	@mkdir -p build
 	$(CXX) $(FLAGS) tests/check.mm src/engine.mm -o $@
