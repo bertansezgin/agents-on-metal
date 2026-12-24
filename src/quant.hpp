@@ -40,6 +40,7 @@ inline void decode_q6k(const uint8_t* b, float* y) {
 inline void decode_row(const Gguf& f, const Tensor& t, uint64_t row, float* y) {
     const uint8_t* p = f.data + t.offset + row * t.row_bytes();
     if (t.type == F32) { memcpy(y, p, t.cols * 4); return; }
+    if (t.type == F16) { for (uint64_t c = 0; c < t.cols; c++) y[c] = half_to_float(p + 2 * c); return; }
     size_t step = t.type == Q4_K ? 144 : 210;
     for (uint64_t c = 0; c < t.cols; c += 256, p += step) t.type == Q4_K ? decode_q4k(p, y + c) : decode_q6k(p, y + c);
 }

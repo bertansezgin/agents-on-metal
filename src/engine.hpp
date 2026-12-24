@@ -13,7 +13,7 @@ struct Step {      // one token of one agent
 };
 
 struct Options {
-    int kv_bits = 16;           // 16, 8 or 4
+    int key_bits = 16, value_bits = 16;  // attention memory: 16, 8 or 4 bits per number
     int max_tokens = 8192;      // size of the attention memory, shared by all agents
     uint32_t simple = 1;             // up to this many tokens at once the vector kernels are used
     std::string kernels = "src/kernels.metal";

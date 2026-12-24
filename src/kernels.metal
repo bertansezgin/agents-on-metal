@@ -2,7 +2,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
-constant uint KV [[function_constant(0)]];  // bits per value in the attention memory: 16, 8 or 4
+constant uint KEY [[function_constant(0)]];    // bits per number in the attention memory: 16, 8 or 4
+constant uint VALUE [[function_constant(1)]];  // (kv_write is built once for the keys and once for the values)
 
 struct Q4K { half d, dmin; uchar s[12]; uchar q[128]; };  // 256 weights in 144 bytes
 struct Q6K { uchar lo[128]; uchar hi[64]; char s[16]; half d; };  // 256 weights in 210 bytes
@@ -92,6 +93,13 @@ template <> void run16<Q6K>(device const uchar* p, uint k, uint half_, thread fl
     for (uint i = 0; i < 4; i++) o[i] = (float4(((uchar4(lo[i]) >> a) & 15) | ((uchar4(hi[i]) >> c) & 3) << 4) - 32) * s;
 }
 
+struct Half { half w[256]; };  // some files keep a few matrices in 16 bits
+
+template <> void run16<Half>(device const uchar* p, uint k, uint half_, thread float4x4& o) {
+    device const half4* w = (device const half4*)(p + (32 * k + 16 * half_) * 2);
+    for (uint i = 0; i < 4; i++) o[i] = float4(w[i]);
+}
+
 template <typename Block>
 kernel void mm(constant MulArgs& a [[buffer(0)]], device const uchar* w [[buffer(1)]], device const float* x [[buffer(2)]], device float* y [[buffer(3)]],
                threadgroup float* A [[threadgroup(0)]], threadgroup float* B [[threadgroup(1)]], threadgroup float* C [[threadgroup(2)]],
@@ -133,6 +141,7 @@ kernel void mm(constant MulArgs& a [[buffer(0)]], device const uchar* w [[buffer
     }
 }
 template [[host_name("mm_q4k")]] kernel void mm<Q4K>(constant MulArgs&, device const uchar*, device const float*, device float*, threadgroup float*, threadgroup float*, threadgroup float*, uint3, uint, uint);
+template [[host_name("mm_f16")]] kernel void mm<Half>(constant MulArgs&, device const uchar*, device const float*, device float*, threadgroup float*, threadgroup float*, threadgroup float*, uint3, uint, uint);
 template [[host_name("mm_q6k")]] kernel void mm<Q6K>(constant MulArgs&, device const uchar*, device const float*, device float*, threadgroup float*, threadgroup float*, threadgroup float*, uint3, uint, uint);
 
 // ---- small steps ------------------------------------------------------------------------------------------------
@@ -171,29 +180,29 @@ kernel void silu_mul(device float4* x [[buffer(0)]], device const float4* y [[bu
 // ---- attention memory (KV cache) --------------------------------------------------------------------------------
 // One vector is 128 values. 16 bits: 256 bytes. 8 or 4 bits: a scale for every 32 values (8 bytes) and then the values.
 
-inline ulong vec_bytes() { return KV == 16 ? 256 : KV == 8 ? 136 : 72; }
+inline ulong vec_bytes(uint bits) { return bits == 16 ? 256 : bits == 8 ? 136 : 72; }
 
 kernel void kv_write(constant Dims& d [[buffer(0)]], device const float* x [[buffer(1)]], device uchar* mem [[buffer(2)]], device const uint* cell [[buffer(3)]],
                      uint2 g [[threadgroup_position_in_grid]], uint t [[thread_index_in_simdgroup]]) {
     device const float* v = x + (ulong(g.y) * d.kv_heads + g.x) * 128;
-    device uchar* out = mem + (ulong(cell[g.y]) * d.kv_heads + g.x) * vec_bytes();
+    device uchar* out = mem + (ulong(cell[g.y]) * d.kv_heads + g.x) * vec_bytes(KEY);
     for (uint k = 0; k < 4; k++) {
         const float f = v[32 * k + t];
-        if (KV == 16) { ((device half*)out)[32 * k + t] = half(f); continue; }
+        if (KEY == 16) { ((device half*)out)[32 * k + t] = half(f); continue; }
         const float top = simd_max(abs(f));
-        const half scale = half(top / (KV == 8 ? 127 : 7));
+        const half scale = half(top / (KEY == 8 ? 127 : 7));
         if (t == 0) ((device half*)out)[k] = scale;
-        const int q = scale > 0 ? int(clamp(rint(f / float(scale)), KV == 8 ? -127.f : -7.f, KV == 8 ? 127.f : 7.f)) : 0;
-        if (KV == 8) { ((device char*)(out + 8))[32 * k + t] = char(q); continue; }
+        const int q = scale > 0 ? int(clamp(rint(f / float(scale)), KEY == 8 ? -127.f : -7.f, KEY == 8 ? 127.f : 7.f)) : 0;
+        if (KEY == 8) { ((device char*)(out + 8))[32 * k + t] = char(q); continue; }
         const int next = simd_shuffle_down(q, 1);  // two neighbours share a byte; the even lane writes it
         if ((t & 1) == 0) out[8 + 16 * k + t / 2] = uchar(q + 8) | uchar(next + 8) << 4;
     }
 }
 
-inline float4 kv_read(device const uchar* p, uint lane) {
-    if (KV == 16) return float4(((device const half4*)p)[lane]);
+inline float4 kv_read(device const uchar* p, uint lane, uint bits) {
+    if (bits == 16) return float4(((device const half4*)p)[lane]);
     const float s = ((device const half*)p)[lane / 8];
-    if (KV == 8) return float4(((device const char4*)(p + 8))[lane]) * s;
+    if (bits == 8) return float4(((device const char4*)(p + 8))[lane]) * s;
     const uchar2 b = ((device const uchar2*)(p + 8))[lane];
     return (float4(b.x & 15, b.x >> 4, b.y & 15, b.y >> 4) - 8) * s;
 }
@@ -211,16 +220,16 @@ kernel void attention(constant Dims& d [[buffer(0)]], device const float* q [[bu
     const ulong at = (ulong(g.y) * d.heads + g.x) * 128;
     const float4 qv = ((device const float4*)(q + at))[t] * (1 / sqrt(128.f));
     const uint kv_head = g.x * d.kv_heads / d.heads;
-    const ulong step = d.kv_heads * vec_bytes();
+    const ulong kb = vec_bytes(KEY), vb = vec_bytes(VALUE);
     const Item it = items[g.y];
     float4 acc = 0;
     float top = -1e30f, sum = 0;
     for (uint p = sg; p * PAGE < it.count; p += nsg) {
-        const ulong first = ulong(pages[it.pages + p]) * PAGE * step + kv_head * vec_bytes();
+        const ulong first = ulong(pages[it.pages + p]) * PAGE * d.kv_heads + kv_head;
         const uint n = min(PAGE, it.count - p * PAGE);
         for (uint c = 0; c < n; c++) {
-            const float s = simd_sum(dot(qv, kv_read(keys + first + c * step, t)));
-            const float4 v = kv_read(values + first + c * step, t);
+            const float s = simd_sum(dot(qv, kv_read(keys + (first + c * d.kv_heads) * kb, t, KEY)));
+            const float4 v = kv_read(values + (first + c * d.kv_heads) * vb, t, VALUE);
             if (s > top) {
                 const float shrink = exp(top - s);  // zero for the first token
                 acc = acc * shrink + v;

@@ -1,0 +1,45 @@
+1. Instagram'da ürün tanıtan bir içerik üreticisiyim.
+Instagram'da ürün tanıtan bir içerik üreticisiyse, sizi ilgilendiren değişiklikler şunlardır:
+
+- **Madde 23/a (MADDE 23/A)**: Sosyal medya etkileyicileri aracılığıyla yapılan reklamların açık, anlaşılır ve ayırt edilebilir olması gerekmektedir. Reklamın belirtilmesi zorunludur ve bu bilgi, içerikte açıkça
+
+2. İnternetten gıda takviyesi satıyorum.
+Kullanıcınızın işini ilgilendiren değişiklikler şunlardır:
+
+- **Madde 8:** Gıda ve takviye edici gıdaların birlikte belirtilmesi gerekmektedir. Bu nedenle, takviye edici gıdaları satıyorsanız, bu madde kapsamında düzenlemelere uymak zorundasınız.
+
+- **Madde 14:** İndirimli fiyatlar ve farklı satış kanalları
+
+3. Mağazamda sürekli indirim kampanyası yapıyorum.
+Kullanıcının işini ilgilendiren değişiklikler şunlardır:
+
+- **Madde 14 (5)**: Mağazanızda farklı satış kanalları üzerinden indirimli satış yaparsanız, indirimden önceki fiyat sadece o kanaldaki fiyat dikkate alınarak belirlenir. Diğer kanallardaki fiyatlar indirimli satış reklamında esas alınamaz.  
+- **Madde 14 (6)**: Sadakat u
+
+4. Satıcıların ürün sattığı bir internet pazaryeri işletiyoruz.
+Kullanıcınızın işini ilgilendiren yönetmelik değişikliklerini aşağıda madde numarasıyla ve kısa Türkçe cümlelerle belirtiyoruz:
+
+- **Madde 23/a**: Sosyal medya etkileyicileri aracılığıyla yapılan reklamlar, açık, anlaşılır ve ayırt edilebilir şekilde belirtilmelidir. Reklam olduğu belirtilmeli ve "Reklam" veya "Tanıtım" ifad
+
+5. Ürünlerimizi çevre dostu diye tanıtan bir deterjan üreticisiyiz.
+Madde 4 r) – Ürünlerinizin çevre dostu olduğuna dair yapılan beyanlar, çevresel fayda sağladığını veya çevreye olumsuz etkisinin azaldığını göstermelidir.  
+Madde 17 (3) – Çevresel beyan içeren reklamlarda, sertifika ve onayların yetkili kurum veya akredite kuruluşlardan alınmış olması gerekir.  
+Madde 17 (5
+
+6. Reklam filmlerinde yapay zekâ ile üretilmiş insan karakterler kullanıyoruz.
+Bu durumu ilgilendiren madde: **Madde 17 (6)**  
+Kullanımını açıkça belirtmelisiniz.  
+Yapay zekâ ile üretilmiş insan karakterlerinin kullanıldığı reklamlarda, bu durum tüketicilere açık, anlaşılır ve ayırt edilebilir şekilde belirtilmelidir.  
+
+Eklenmesi gereken bilgi:  
+Reklamın başlangıcında veya ilgili kısmında "Yap
+
+7. Müşteri yorumlarını yayımlayan bir otel rezervasyon sitemiz var.
+Müşteri yorumlarını yayımlayan bir otel rezervasyon sisteminiz varsa, **Madde 28/b** numaralı maddede yapılan değişiklikler sizinle doğrudan ilgilidir. Bu madde, tüketici yorumlarının sadece satın alanlara açık olmasına, doğrulama yapılamayan yorumların yayınlanamamasına ve yorumların objektif ölçütlerle yayınlanması gerekliliğini belirtmektedir.
+
+8. Yalnızca fabrikalara makine parçası satıyoruz, tüketiciye reklam yapmıyoruz.
+Kullanıcınızın durumuyla ilgili olan madde numaraları ve açıklamaları aşağıda verilmiştir:
+
+- **Madde 23/a**: Kullanıcınız sosyal medya etkileyicileri aracılığıyla reklam yapmadığını belirttiğinden, bu maddedeki yükümlülüklerin uygulanması gerekmez. Ancak, eğer sosyal medya üzerinden herhangi bir paylaşım yaparsa, bu madd
+
+[8 agents, 3677 shared tokens, keys 8 bit, values 4 bit, shared] first words after 61.9 s, then 30.4 tokens/s together, 312 MB attention memory

@@ -1,0 +1,5 @@
+keys 16 bit, values 16 bit:  144.0 KB per token, same next word piece 512 of 512 (100.0%), mean KL divergence 0.00000
+keys  8 bit, values  8 bit:   76.5 KB per token, same next word piece 508 of 512 (99.2%), mean KL divergence 0.00108
+keys  4 bit, values  8 bit:   58.5 KB per token, same next word piece 454 of 512 (88.7%), mean KL divergence 0.12559
+keys  8 bit, values  4 bit:   58.5 KB per token, same next word piece 497 of 512 (97.1%), mean KL divergence 0.00847
+keys  4 bit, values  4 bit:   40.5 KB per token, same next word piece 445 of 512 (86.9%), mean KL divergence 0.17029

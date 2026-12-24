@@ -1,0 +1,6 @@
+kv 16 bit | prompt of 512 tokens: 178 tokens/s | attention memory 144.0 KB per token
+          |  1 agents after a shared 512-token text:  18.8 tokens/s each,   18.8 together, 19 pages
+          |  2 agents after a shared 512-token text:   8.8 tokens/s each,   17.5 together, 20 pages
+          |  4 agents after a shared 512-token text:   9.0 tokens/s each,   35.8 together, 22 pages
+          |  8 agents after a shared 512-token text:   8.7 tokens/s each,   69.4 together, 26 pages
+          | 16 agents after a shared 512-token text:   4.7 tokens/s each,   75.0 together, 34 pages

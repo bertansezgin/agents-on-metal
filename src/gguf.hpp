@@ -12,13 +12,13 @@
 #include <unordered_map>
 #include <vector>
 
-enum Type : uint32_t { F32 = 0, Q4_K = 12, Q6_K = 14 };
+enum Type : uint32_t { F32 = 0, F16 = 1, Q4_K = 12, Q6_K = 14 };
 
 struct Tensor {
     Type type;
     uint64_t cols, rows;  // GGUF lists the row length first
     size_t offset;        // from the start of the file
-    size_t row_bytes() const { return type == F32 ? cols * 4 : cols / 256 * (type == Q4_K ? 144 : 210); }
+    size_t row_bytes() const { return type == F32 ? cols * 4 : type == F16 ? cols * 2 : cols / 256 * (type == Q4_K ? 144 : 210); }
 };
 
 struct Gguf {
@@ -126,7 +126,7 @@ private:
         size_t align = numbers.count("general.alignment") ? size_t(numbers["general.alignment"]) : 32;
         size_t base = (at + align - 1) / align * align;
         for (auto& [name, t] : list) {
-            if (t.type != F32 && t.type != Q4_K && t.type != Q6_K) throw std::runtime_error(name + ": only F32, Q4_K and Q6_K weights are supported (a Q4_K_M file)");
+            if (t.type != F32 && t.type != F16 && t.type != Q4_K && t.type != Q6_K) throw std::runtime_error(name + ": only F32, F16, Q4_K and Q6_K weights are supported (a Q4_K_M file)");
             t.offset += base;
             if (t.offset + t.row_bytes() * t.rows > size) throw std::runtime_error(name + " lies outside the file");
             tensors[name] = t;

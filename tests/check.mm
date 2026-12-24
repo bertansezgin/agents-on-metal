@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
 
     for (int bits : {8, 4}) {
         Options q = o;
-        q.kv_bits = bits;
+        q.key_bits = q.value_bits = bits;
         Engine s(f, q);
         auto r = s.run(all(s.new_agent(), text));
         int agree = 0;

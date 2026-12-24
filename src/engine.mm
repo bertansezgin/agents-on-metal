@@ -29,15 +29,15 @@ struct Engine::Impl {
     id<MTLCommandQueue> queue;
     id<MTLBuffer> weights, h, n, q, k, v, a, up, gate, down, logits, pos, cell, items, pages_buf;
     std::vector<id<MTLBuffer>> keys, values;  // one pair per layer
-    id<MTLComputePipelineState> mv4, mv6, mm4, mm6, rms, rope, add, silu, write, attn;
+    id<MTLComputePipelineState> mv4, mv6, mm4, mm6, mm16, rms, rope, add, silu, write_key, write_value, attn;
     std::vector<Agent> agents;
     std::vector<int> refs, free_pages;
-    size_t vec_bytes = 0;
+    size_t key_bytes = 0, value_bytes = 0;  // of one vector of 128 numbers
     double gpu = 0;
 
     Impl(const Gguf& f, Options o) : file(f), opt(std::move(o)) {
         if (f.strings.at("general.architecture") != "qwen3") throw std::runtime_error("only Qwen3 models are supported");
-        if (opt.kv_bits != 16 && opt.kv_bits != 8 && opt.kv_bits != 4) throw std::runtime_error("kv_bits must be 16, 8 or 4");
+        for (int b : {opt.key_bits, opt.value_bits}) if (b != 16 && b != 8 && b != 4) throw std::runtime_error("the attention memory takes 16, 8 or 4 bits");
         auto num = [&](const char* key) { return f.number(std::string("qwen3.") + key); };
         d = {uint32_t(num("embedding_length")), uint32_t(num("attention.head_count")), uint32_t(num("attention.head_count_kv")), uint32_t(num("attention.key_length")),
              uint32_t(num("feed_forward_length")), 0, float(num("attention.layer_norm_rms_epsilon")), float(num("rope.freq_base"))};
@@ -63,10 +63,12 @@ struct Engine::Impl {
         pos = buffer(BATCH * 4); cell = buffer(BATCH * 4); items = buffer(BATCH * sizeof(Item));
         int count = (opt.max_tokens + PAGE - 1) / PAGE;
         pages_buf = buffer(size_t(BATCH) * count * 4);
-        vec_bytes = opt.kv_bits == 16 ? 256 : opt.kv_bits == 8 ? 136 : 72;
+        auto bytes = [](int bits) { return bits == 16 ? 256 : bits == 8 ? 136 : 72; };
+        key_bytes = bytes(opt.key_bits);
+        value_bytes = bytes(opt.value_bits);
         for (size_t i = 0; i < layers.size(); i++) {
-            keys.push_back(buffer(size_t(count) * PAGE * d.kv_heads * vec_bytes));
-            values.push_back(buffer(size_t(count) * PAGE * d.kv_heads * vec_bytes));
+            keys.push_back(buffer(size_t(count) * PAGE * d.kv_heads * key_bytes));
+            values.push_back(buffer(size_t(count) * PAGE * d.kv_heads * value_bytes));
         }
         refs.assign(count, 0);
         for (int i = count - 1; i >= 0; i--) free_pages.push_back(i);
@@ -84,10 +86,10 @@ struct Engine::Impl {
         if (!src) throw std::runtime_error("cannot read " + opt.kernels);
         id<MTLLibrary> lib = [dev newLibraryWithSource:src options:nil error:&e];
         if (!lib) throw std::runtime_error(e.localizedDescription.UTF8String);
-        uint32_t bits = opt.kv_bits;
-        MTLFunctionConstantValues* c = [MTLFunctionConstantValues new];
-        [c setConstantValue:&bits type:MTLDataTypeUInt atIndex:0];
-        auto make = [&](NSString* name) {
+        auto make = [&](NSString* name, uint32_t key = 16, uint32_t value = 16) {
+            MTLFunctionConstantValues* c = [MTLFunctionConstantValues new];
+            [c setConstantValue:&key type:MTLDataTypeUInt atIndex:0];
+            [c setConstantValue:&value type:MTLDataTypeUInt atIndex:1];
             NSError* err = nil;
             id<MTLFunction> f = [lib newFunctionWithName:name constantValues:c error:&err];
             id<MTLComputePipelineState> p = f ? [dev newComputePipelineStateWithFunction:f error:&err] : nil;
@@ -95,8 +97,9 @@ struct Engine::Impl {
             if (p.threadExecutionWidth != 32) throw std::runtime_error("this GPU does not use SIMD groups of 32");
             return p;
         };
-        mv4 = make(@"mv_q4k"); mv6 = make(@"mv_q6k"); mm4 = make(@"mm_q4k"); mm6 = make(@"mm_q6k");
-        rms = make(@"rms_norm"); rope = make(@"norm_rope"); add = make(@"add"); silu = make(@"silu_mul"); write = make(@"kv_write"); attn = make(@"attention");
+        mv4 = make(@"mv_q4k"); mv6 = make(@"mv_q6k"); mm4 = make(@"mm_q4k"); mm6 = make(@"mm_q6k"); mm16 = make(@"mm_f16");
+        rms = make(@"rms_norm"); rope = make(@"norm_rope"); add = make(@"add"); silu = make(@"silu_mul"); attn = make(@"attention", opt.key_bits, opt.value_bits);
+        write_key = make(@"kv_write", opt.key_bits); write_value = make(@"kv_write", opt.value_bits);
     }
 
     // ---- pages ----
@@ -116,9 +119,8 @@ struct Engine::Impl {
             s.pages.push_back(take_page());
         } else if (refs[s.pages.back()] > 1) {  // the last page is shared and about to change: take a copy first
             int from = s.pages.back(), to = take_page();
-            size_t bytes = PAGE * d.kv_heads * vec_bytes;
-            for (auto* list : {&keys, &values})
-                for (id<MTLBuffer> b : *list) memcpy(static_cast<char*>(b.contents) + to * bytes, static_cast<char*>(b.contents) + from * bytes, bytes);
+            for (auto [list, one] : {std::pair{&keys, key_bytes}, std::pair{&values, value_bytes}})
+                for (size_t bytes = PAGE * d.kv_heads * one; id<MTLBuffer> b : *list) memcpy(static_cast<char*>(b.contents) + to * bytes, static_cast<char*>(b.contents) + from * bytes, bytes);
             drop_page(from);
             s.pages.back() = to;
         }
@@ -130,9 +132,9 @@ struct Engine::Impl {
     static void wait(id<MTLComputeCommandEncoder> e) { [e memoryBarrierWithScope:MTLBarrierScopeBuffers]; }
     void mul(id<MTLComputeCommandEncoder> e, const Tensor& t, id<MTLBuffer> x, size_t x_off, id<MTLBuffer> y, uint32_t batch) {
         MulArgs args{uint32_t(t.cols), uint32_t(t.rows), batch};
-        bool many = batch > opt.simple;  // for very few vectors the simple kernel is faster
+        bool many = batch > opt.simple || t.type == F16;  // for very few vectors the simple kernel is faster
         bool q4 = t.type == Q4_K;
-        [e setComputePipelineState:many ? (q4 ? mm4 : mm6) : (q4 ? mv4 : mv6)];
+        [e setComputePipelineState:t.type == F16 ? mm16 : many ? (q4 ? mm4 : mm6) : (q4 ? mv4 : mv6)];
         [e setBytes:&args length:sizeof args atIndex:0];
         [e setBuffer:weights offset:t.offset atIndex:1];
         [e setBuffer:x offset:x_off atIndex:2];
@@ -163,8 +165,8 @@ struct Engine::Impl {
         [e setBytes:&heads length:4 atIndex:4];
         [e dispatchThreadgroups:MTLSizeMake(heads, d.batch, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
     }
-    void remember(id<MTLComputeCommandEncoder> e, id<MTLBuffer> x, id<MTLBuffer> memory) {
-        [e setComputePipelineState:write];
+    void remember(id<MTLComputeCommandEncoder> e, id<MTLComputePipelineState> how, id<MTLBuffer> x, id<MTLBuffer> memory) {
+        [e setComputePipelineState:how];
         [e setBytes:&d length:sizeof d atIndex:0];
         [e setBuffer:x offset:0 atIndex:1];
         [e setBuffer:memory offset:0 atIndex:2];
@@ -214,9 +216,9 @@ struct Engine::Impl {
             wait(e);
             turn(e, y.q_norm, q, d.heads);
             turn(e, y.k_norm, k, d.kv_heads);
-            remember(e, v, values[l]);
+            remember(e, write_value, v, values[l]);
             wait(e);
-            remember(e, k, keys[l]);
+            remember(e, write_key, k, keys[l]);
             wait(e);
             [e setComputePipelineState:attn];
             [e setBytes:&d length:sizeof d atIndex:0];
@@ -290,7 +292,7 @@ void Engine::close(int id) {
 }
 int Engine::length(int id) const { return m->agents.at(id).length; }
 int Engine::vocab() const { return m->vocab; }
-size_t Engine::bytes_per_token() const { return 2 * m->layers.size() * m->d.kv_heads * m->vec_bytes; }
+size_t Engine::bytes_per_token() const { return m->layers.size() * m->d.kv_heads * (m->key_bytes + m->value_bytes); }
 size_t Engine::pages_in_use() const { return m->refs.size() - m->free_pages.size(); }
 double Engine::gpu_seconds() const { return m->gpu; }
 std::vector<std::vector<float>> Engine::run(const std::vector<Step>& steps) {
